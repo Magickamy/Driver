@@ -47,14 +47,14 @@ jobs:
 
       - name: Boot Android emulator and smoke-test Driver
         uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 4
+        timeout-minutes: 5
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-boot-timeout: 180
+          emulator-boot-timeout: 240
           emulator-options: -memory 4096 -cores 2 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             set -euxo pipefail

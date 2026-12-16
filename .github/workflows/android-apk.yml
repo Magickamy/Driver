@@ -10,11 +10,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: driver-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-emulator-test:
     name: Build, install and launch on Android emulator
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 25
     steps:
       - name: Configure Git for this repository's SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256
@@ -22,8 +26,6 @@ jobs:
       - name: Checkout branch ref
         uses: actions/checkout@v4
         with:
-          # Fetch the named branch instead of the event SHA. This avoids
-          # the missing-remote-ref failure seen in the initial CI attempts.
           ref: refs/heads/${{ github.ref_name }}
           fetch-depth: 1
 
@@ -37,28 +39,49 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
+          cache-read-only: false
 
       - name: Assemble debug APK
-        run: gradle --no-daemon --stacktrace :app:assembleDebug
+        timeout-minutes: 8
+        run: gradle --no-daemon --build-cache --parallel --stacktrace :app:assembleDebug
 
       - name: Boot Android emulator and smoke-test Driver
         uses: reactivecircus/android-emulator-runner@v2
+        timeout-minutes: 12
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-options: -memory 4096 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-boot-timeout: 600
+          emulator-options: -memory 4096 -cores 2 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             set -euxo pipefail
-            adb wait-for-device
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            timeout 90s adb wait-for-device
+            for attempt in $(seq 1 60); do
+              booted="$(adb shell getprop sys.boot_completed | tr -d '\r')"
+              if [ "$booted" = "1" ]; then
+                break
+              fi
+              sleep 2
+            done
+            test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+
+            timeout 90s adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb logcat -c
             adb shell am force-stop com.magickamy.driver
-            adb shell am start -W -n com.magickamy.driver/.MainActivity
-            sleep 8
-            if ! adb shell pidof com.magickamy.driver; then
+            timeout 45s adb shell am start -W -n com.magickamy.driver/.MainActivity
+
+            launched=false
+            for attempt in $(seq 1 15); do
+              if adb shell pidof com.magickamy.driver >/dev/null 2>&1; then
+                launched=true
+                break
+              fi
+              sleep 1
+            done
+            if [ "$launched" != "true" ]; then
               adb logcat -d -t 500
               echo "Driver process is not running after launch"
               exit 1
@@ -68,7 +91,7 @@ jobs:
               echo "Fatal Android runtime exception detected"
               exit 1
             fi
-            adb exec-out screencap -p > driver-emulator.png
+            timeout 30s adb exec-out screencap -p > driver-emulator.png
             test -s driver-emulator.png
 
       - name: Upload tested APK and emulator screenshot

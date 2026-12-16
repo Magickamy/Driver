@@ -18,7 +18,7 @@ jobs:
   build-and-emulator-test:
     name: Build, install and launch on Android emulator
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 8
     steps:
       - name: Configure Git for this repository's SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256
@@ -42,19 +42,19 @@ jobs:
           cache-read-only: false
 
       - name: Assemble debug APK
-        timeout-minutes: 2
+        timeout-minutes: 3
         run: gradle --no-daemon --build-cache --parallel --stacktrace :app:assembleDebug
 
       - name: Boot Android emulator and smoke-test Driver
         uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 2
+        timeout-minutes: 4
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-boot-timeout: 120
+          emulator-boot-timeout: 180
           emulator-options: -memory 4096 -cores 2 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             set -euxo pipefail

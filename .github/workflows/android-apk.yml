@@ -5,36 +5,76 @@ on:
     branches:
       - main
       - "feature/**"
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build-debug-apk:
-    name: Build debug APK
+  build-and-emulator-test:
+    name: Build, install and launch on Android emulator
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
-      - name: Checkout
+      - name: Checkout branch ref
         uses: actions/checkout@v4
+        with:
+          # Fetch the named branch instead of the event SHA. This avoids
+          # the missing-remote-ref failure seen in the initial CI attempts.
+          ref: refs/heads/${{ github.ref_name }}
+          fetch-depth: 1
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
-      - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
-      - name: Upload test APK
+
+      - name: Assemble debug APK
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Boot Android emulator and smoke-test Driver
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            set -euxo pipefail
+            adb wait-for-device
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb logcat -c
+            adb shell am force-stop com.magickamy.driver
+            adb shell am start -W -n com.magickamy.driver/.MainActivity
+            sleep 8
+            if ! adb shell pidof com.magickamy.driver; then
+              adb logcat -d -t 500
+              echo "Driver process is not running after launch"
+              exit 1
+            fi
+            if adb logcat -d -s AndroidRuntime:E | grep -q "FATAL EXCEPTION"; then
+              adb logcat -d -t 500
+              echo "Fatal Android runtime exception detected"
+              exit 1
+            fi
+            adb exec-out screencap -p > driver-emulator.png
+            test -s driver-emulator.png
+
+      - name: Upload tested APK and emulator screenshot
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: driver-debug-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: driver-tested-build-${{ github.run_number }}
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            driver-emulator.png
           if-no-files-found: error
           retention-days: 14

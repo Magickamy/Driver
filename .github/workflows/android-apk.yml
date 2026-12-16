@@ -18,7 +18,7 @@ jobs:
   build-and-emulator-test:
     name: Build, install and launch on Android emulator
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 4
     steps:
       - name: Configure Git for this repository's SHA-256 object format
         run: git config --global init.defaultObjectFormat sha256
@@ -42,36 +42,36 @@ jobs:
           cache-read-only: false
 
       - name: Assemble debug APK
-        timeout-minutes: 8
+        timeout-minutes: 2
         run: gradle --no-daemon --build-cache --parallel --stacktrace :app:assembleDebug
 
       - name: Boot Android emulator and smoke-test Driver
         uses: reactivecircus/android-emulator-runner@v2
-        timeout-minutes: 12
+        timeout-minutes: 2
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-boot-timeout: 600
+          emulator-boot-timeout: 120
           emulator-options: -memory 4096 -cores 2 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             set -euxo pipefail
-            timeout 90s adb wait-for-device
-            for attempt in $(seq 1 60); do
+            timeout 20s adb wait-for-device
+            for attempt in $(seq 1 20); do
               booted="$(adb shell getprop sys.boot_completed | tr -d '\r')"
               if [ "$booted" = "1" ]; then
                 break
               fi
-              sleep 2
+              sleep 1
             done
             test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
 
-            timeout 90s adb install -r app/build/outputs/apk/debug/app-debug.apk
+            timeout 25s adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb logcat -c
             adb shell am force-stop com.magickamy.driver
-            timeout 45s adb shell am start -W -n com.magickamy.driver/.MainActivity
+            timeout 15s adb shell am start -W -n com.magickamy.driver/.MainActivity
 
             launched=false
             for attempt in $(seq 1 15); do
@@ -91,7 +91,7 @@ jobs:
               echo "Fatal Android runtime exception detected"
               exit 1
             fi
-            timeout 30s adb exec-out screencap -p > driver-emulator.png
+            timeout 10s adb exec-out screencap -p > driver-emulator.png
             test -s driver-emulator.png
 
       - name: Upload tested APK and emulator screenshot

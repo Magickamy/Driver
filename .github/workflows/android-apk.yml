@@ -55,6 +55,7 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-boot-timeout: 240
+          disable-linux-hw-accel: false
           emulator-options: -memory 4096 -cores 2 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           script: |
             set -euxo pipefail
